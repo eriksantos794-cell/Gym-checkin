@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_web_client_id" translatable="false">589449067356-04ppr45ueg8ts3chhfcmk023u4a0711i.apps.googleusercontent.com</string>
+    <string name="gcm_defaultSenderId" translatable="false">589449067356</string>
+    <string name="google_api_key" translatable="false">AIzaSyDWnUzZOy7rLgKWLPWnN5G9vbIZ2fquz_E</string>
+    <string name="google_app_id" translatable="false">1:589449067356:android:e1560593128247af88df99</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyDWnUzZOy7rLgKWLPWnN5G9vbIZ2fquz_E</string>
+    <string name="google_storage_bucket" translatable="false">gym-checkinapp.firebasestorage.app</string>
+    <string name="project_id" translatable="false">gym-checkinapp</string>
+</resources>

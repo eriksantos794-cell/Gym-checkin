@@ -1,0 +1,22 @@
+[
+    {
+        "merged": "com.gymcheckin.app-debug-71:/drawable_ic_notification.xml.flat",
+        "source": "com.gymcheckin.app-main-73:/drawable/ic_notification.xml"
+    },
+    {
+        "merged": "com.gymcheckin.app-debug-71:/drawable_ic_google_logo.xml.flat",
+        "source": "com.gymcheckin.app-main-73:/drawable/ic_google_logo.xml"
+    },
+    {
+        "merged": "com.gymcheckin.app-debug-71:/drawable_ic_app_logo.xml.flat",
+        "source": "com.gymcheckin.app-main-73:/drawable/ic_app_logo.xml"
+    },
+    {
+        "merged": "com.gymcheckin.app-debug-71:/drawable-nodpi_gym_checkin_hero.png.flat",
+        "source": "com.gymcheckin.app-main-73:/drawable-nodpi/gym_checkin_hero.png"
+    },
+    {
+        "merged": "com.gymcheckin.app-debug-71:/xml_file_paths.xml.flat",
+        "source": "com.gymcheckin.app-main-73:/xml/file_paths.xml"
+    }
+]

@@ -1,0 +1,34 @@
+GYM CHECK-IN - PROJETO CORRIGIDO
+
+Este pacote foi ajustado para evitar o erro:
+"Minimum supported Gradle version is 8.9. Current version is 8.2"
+
+Correção aplicada:
+- Android Gradle Plugin alterado para 8.2.2
+- Kotlin ajustado para 1.9.22
+- KSP ajustado para 1.9.22-1.0.17
+- Compose Compiler configurado para 1.5.10
+- Leitura da PLACES_API_KEY corrigida para local.properties
+- Projeto mantido com compileSdk 35 e supressão do aviso no gradle.properties
+
+Como abrir:
+1. Feche o Android Studio.
+2. Extraia este ZIP em uma pasta nova.
+   Exemplo: C:\Projetos\Gym_CheckIn_Starter_Corrigido
+3. Não copie por cima da pasta antiga.
+4. Abra o Android Studio.
+5. Clique em File > Open.
+6. Selecione a pasta Gym_CheckIn_Starter_Corrigido.
+7. Clique em Trust Project.
+8. Aguarde o Gradle Sync.
+
+Configuração da chave:
+1. Na raiz do projeto, crie ou abra o arquivo local.properties.
+2. Se já existir sdk.dir, não apague.
+3. Adicione:
+   PLACES_API_KEY=SUA_CHAVE_GOOGLE_PLACES
+
+Observação:
+- O login por e-mail/senha é local para MVP.
+- A biometria funciona após existir uma sessão/usuário salvo.
+- O botão Google está na interface, mas a autenticação Google real será ligada na próxima etapa com Firebase/Credential Manager.

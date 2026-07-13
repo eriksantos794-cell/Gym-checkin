@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.gymcheckin.app-mergeDebugResources-69:/values-v30/values-v30.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\Erik Santos\\.gradle\\caches\\8.10.2\\transforms\\ec9d8e8da7b1df41f75f220ea814f5cd\\transformed\\material3-release\\res\\values-v30\\values-v30.xml",
+                    "from": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "72",
+                        "endOffsets": "123"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,4 @@
+# O Android Studio normalmente cria este arquivo automaticamente com a linha sdk.dir.
+# Se ele já existir, mantenha o sdk.dir e adicione a chave abaixo.
+
+PLACES_API_KEY=SUA_CHAVE_GOOGLE_PLACES

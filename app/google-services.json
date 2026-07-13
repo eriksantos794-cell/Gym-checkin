@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "589449067356",
+    "project_id": "gym-checkinapp",
+    "storage_bucket": "gym-checkinapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:589449067356:android:e1560593128247af88df99",
+        "android_client_info": {
+          "package_name": "com.gymcheckin.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "589449067356-hb1utb5d2f4gv9fqh1h1e6if54518ggn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.gymcheckin.app",
+            "certificate_hash": "6b0d049e12a6dd6ed7a47b6a11ee43b4348209cb"
+          }
+        },
+        {
+          "client_id": "589449067356-04ppr45ueg8ts3chhfcmk023u4a0711i.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDWnUzZOy7rLgKWLPWnN5G9vbIZ2fquz_E"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "589449067356-04ppr45ueg8ts3chhfcmk023u4a0711i.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
