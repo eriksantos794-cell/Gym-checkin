@@ -27,6 +27,7 @@ import com.gymcheckin.app.data.CheckinEntity
 import com.gymcheckin.app.data.FitnessGoalEntity
 import com.gymcheckin.app.data.DailyWorkoutEntity
 import com.gymcheckin.app.data.CustomExerciseEntity
+import com.gymcheckin.app.data.NutritionScanEntity
 import com.gymcheckin.app.data.UserProfileEntity
 import com.gymcheckin.app.data.WeeklyWorkoutPlanEntity
 import com.gymcheckin.app.location.GymMonitoringService
@@ -38,6 +39,7 @@ import com.gymcheckin.app.ui.SplashScreen
 import com.gymcheckin.app.util.AppSettingsManager
 import com.gymcheckin.app.util.PermissionUtils
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class MainActivity : FragmentActivity() {
 
@@ -73,6 +75,9 @@ class MainActivity : FragmentActivity() {
                 .collectAsStateWithLifecycle(initialValue = emptyList())
 
             val customExercises by database.customExerciseDao().observeAll()
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+
+            val nutritionScans by database.nutritionScanDao().observeAll()
                 .collectAsStateWithLifecycle(initialValue = emptyList())
 
             var showSplash by remember { mutableStateOf(true) }
@@ -154,12 +159,13 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            fun saveGoal(monthlyGoal: Int, weeklyGoal: Int) {
+            fun saveGoal(monthlyGoal: Int, weeklyGoal: Int, dailyWaterGoalMl: Int?) {
                 scope.launch {
                     database.fitnessGoalDao().insert(
                         FitnessGoalEntity(
                             monthlyCheckinGoal = monthlyGoal,
-                            weeklyCheckinGoal = weeklyGoal
+                            weeklyCheckinGoal = weeklyGoal,
+                            dailyWaterGoalMl = dailyWaterGoalMl
                         )
                     )
                     message = "Metas atualizadas."
@@ -252,6 +258,27 @@ class MainActivity : FragmentActivity() {
             fun removeCustomExercise(exercise: CustomExerciseEntity) {
                 scope.launch {
                     database.customExerciseDao().delete(exercise)
+                }
+            }
+
+            fun saveNutritionScan(photoUri: String, carbsPer100g: Double, productName: String?) {
+                scope.launch {
+                    database.nutritionScanDao().insert(
+                        NutritionScanEntity(
+                            dateKey = LocalDate.now().toString(),
+                            photoUri = photoUri,
+                            carbsPer100g = carbsPer100g,
+                            classification = NutritionScanEntity.classify(carbsPer100g),
+                            productName = productName?.takeIf { it.isNotBlank() }
+                        )
+                    )
+                    message = "Item salvo no histórico de nutrição."
+                }
+            }
+
+            fun deleteNutritionScan(scan: NutritionScanEntity) {
+                scope.launch {
+                    database.nutritionScanDao().delete(scan)
                 }
             }
 
@@ -370,6 +397,7 @@ class MainActivity : FragmentActivity() {
                     weeklyWorkoutPlan = weeklyWorkoutPlan,
                     dailyWorkouts = dailyWorkouts,
                     customExercises = customExercises,
+                    nutritionScans = nutritionScans,
                     monitoringEnabled = monitoringEnabled,
                     onLogout = {
                         stopMonitoring()
@@ -380,7 +408,7 @@ class MainActivity : FragmentActivity() {
                         message = "Sessão encerrada."
                     },
                     onSaveMetric = { h, w -> saveMetric(h, w) },
-                    onSaveGoal = { monthly, weekly -> saveGoal(monthly, weekly) },
+                    onSaveGoal = { monthly, weekly, dailyWaterGoalMl -> saveGoal(monthly, weekly, dailyWaterGoalMl) },
                     onSaveProfile = { idade, genero, nivel, objetivo, pesoMeta, photoUri ->
                         saveProfile(idade, genero, nivel, objetivo, pesoMeta, photoUri)
                     },
@@ -389,6 +417,8 @@ class MainActivity : FragmentActivity() {
                     onToggleManualCheckin = { dateKey, marcar -> toggleManualCheckin(dateKey, marcar) },
                     onAddCustomExercise = { dia, nome, series, reps -> addCustomExercise(dia, nome, series, reps) },
                     onRemoveCustomExercise = { exercise -> removeCustomExercise(exercise) },
+                    onSaveNutritionScan = { photoUri, carbs, productName -> saveNutritionScan(photoUri, carbs, productName) },
+                    onDeleteNutritionScan = { scan -> deleteNutritionScan(scan) },
                     permissionsGranted = permissionsOk,
                     onRequestPermissions = { permissionLauncher.launch(requiredPermissions()) },
                     notificationsEnabled = notificationsEnabled,

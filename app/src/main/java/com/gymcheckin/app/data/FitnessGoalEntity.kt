@@ -9,5 +9,6 @@ data class FitnessGoalEntity(
     val id: Long = 0,
     val monthlyCheckinGoal: Int,
     val weeklyCheckinGoal: Int,
+    val dailyWaterGoalMl: Int?,
     val createdAt: Long = System.currentTimeMillis()
 )

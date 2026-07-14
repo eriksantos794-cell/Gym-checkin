@@ -14,9 +14,10 @@ import androidx.room.RoomDatabase
         UserProfileEntity::class,
         WeeklyWorkoutPlanEntity::class,
         DailyWorkoutEntity::class,
-        CustomExerciseEntity::class
+        CustomExerciseEntity::class,
+        NutritionScanEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -29,6 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun weeklyWorkoutPlanDao(): WeeklyWorkoutPlanDao
     abstract fun dailyWorkoutDao(): DailyWorkoutDao
     abstract fun customExerciseDao(): CustomExerciseDao
+    abstract fun nutritionScanDao(): NutritionScanDao
 
     companion object {
         @Volatile

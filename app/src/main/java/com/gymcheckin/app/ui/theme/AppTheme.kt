@@ -40,6 +40,7 @@ object AppColors {
     val GlassBorder = Color(0xFFE2E8F0)
     val Border = Color(0xFFE2E8F0)
     val NavBg = Color(0xFFFFFFFF)
+    val WaterGoalDoneBg = Color(0xFFE0F2FE)
 
     val backgroundGradient = Brush.linearGradient(
         colors = listOf(BgTop, BgMid1, BgMid2, BgBottom)
@@ -60,6 +61,7 @@ object AppColors {
     val navGradientReports = Brush.linearGradient(colors = listOf(Color(0xFFF59E0B), Color(0xFFEF4444)))
     val navGradientProfile = Brush.linearGradient(colors = listOf(Color(0xFFF472B6), Color(0xFFA855F7)))
     val navGradientConfig = Brush.linearGradient(colors = listOf(Color(0xFF6366F1), Color(0xFF8B5CF6)))
+    val navGradientNutrition = Brush.linearGradient(colors = listOf(Color(0xFFFB923C), Color(0xFFF43F5E)))
 
     /**
      * Cor dinâmica para barras/anéis de progresso: vermelho no início,

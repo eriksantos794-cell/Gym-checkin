@@ -42,6 +42,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Fastfood
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Cake
@@ -67,6 +69,7 @@ import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.Fastfood
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalDrink
 import androidx.compose.material.icons.outlined.LocalFireDepartment
@@ -95,6 +98,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -113,6 +117,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,9 +146,13 @@ import com.gymcheckin.app.data.BodyMetricEntity
 import com.gymcheckin.app.data.CheckinEntity
 import com.gymcheckin.app.data.DailyWorkoutEntity
 import com.gymcheckin.app.data.CustomExerciseEntity
+import com.gymcheckin.app.data.NutritionScanEntity
 import com.gymcheckin.app.data.FitnessGoalEntity
 import com.gymcheckin.app.data.UserProfileEntity
 import com.gymcheckin.app.data.WeeklyWorkoutPlanEntity
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.gymcheckin.app.network.MotivationalQuoteRepository
 import com.gymcheckin.app.ui.theme.AppColors
 import com.gymcheckin.app.util.DateKeys
@@ -152,7 +161,9 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.tasks.await
 import kotlin.math.ceil
 
 private enum class HomeTab(val label: String) {
@@ -160,6 +171,7 @@ private enum class HomeTab(val label: String) {
     CALENDARIO("Calendário"),
     IMC("IMC"),
     RELATORIOS("Relatórios"),
+    NUTRICAO("Nutrição"),
     PERFIL("Perfil"),
     CONFIG("Ajustes")
 }
@@ -189,16 +201,19 @@ fun HomeScreen(
     weeklyWorkoutPlan: WeeklyWorkoutPlanEntity?,
     dailyWorkouts: List<DailyWorkoutEntity>,
     customExercises: List<CustomExerciseEntity>,
+    nutritionScans: List<NutritionScanEntity>,
     monitoringEnabled: Boolean,
     onLogout: () -> Unit,
     onSaveMetric: (Double, Double) -> Unit,
-    onSaveGoal: (Int, Int) -> Unit,
+    onSaveGoal: (Int, Int, Int?) -> Unit,
     onSaveProfile: (Int?, String, String, String, Double?, String?) -> Unit,
     onSaveWeeklyPlan: (WeeklyWorkoutPlanEntity) -> Unit,
     onSaveDailyWorkout: (DailyWorkoutEntity) -> Unit,
     onToggleManualCheckin: (String, Boolean) -> Unit,
     onAddCustomExercise: (String, String, Int, String) -> Unit,
     onRemoveCustomExercise: (CustomExerciseEntity) -> Unit,
+    onSaveNutritionScan: (String, Double, String?) -> Unit,
+    onDeleteNutritionScan: (NutritionScanEntity) -> Unit,
     permissionsGranted: Boolean,
     onRequestPermissions: () -> Unit,
     notificationsEnabled: Boolean,
@@ -248,7 +263,8 @@ fun HomeScreen(
                             dailyWorkouts = dailyWorkouts,
                             customExercises = customExercises,
                             onSaveDailyWorkout = onSaveDailyWorkout,
-                            onNavigateToImc = { selectedTab = HomeTab.IMC }
+                            onNavigateToImc = { selectedTab = HomeTab.IMC },
+                            onNavigateToProfile = { selectedTab = HomeTab.PERFIL }
                         )
 
                         HomeTab.CALENDARIO -> CalendarTab(
@@ -263,6 +279,12 @@ fun HomeScreen(
                         HomeTab.IMC -> ImcTab(bodyMetrics = bodyMetrics, userProfile = userProfile, onSaveMetric = onSaveMetric)
 
                         HomeTab.RELATORIOS -> ReportsTab()
+
+                        HomeTab.NUTRICAO -> NutritionTab(
+                            nutritionScans = nutritionScans,
+                            onSaveNutritionScan = onSaveNutritionScan,
+                            onDeleteNutritionScan = onDeleteNutritionScan
+                        )
 
                         HomeTab.PERFIL -> ProfileTab(
                             nomeUsuario = nomeUsuario,
@@ -303,7 +325,7 @@ fun HomeScreen(
 @Composable
 private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
     NavigationBar(
-        modifier = Modifier.navigationBarsPadding(),
+        modifier = Modifier.navigationBarsPadding().height(72.dp),
         containerColor = AppColors.NavBg,
         tonalElevation = 0.dp
     ) {
@@ -325,7 +347,7 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.DASHBOARD
                 )
             },
-            label = { Text("Início") },
+            label = { NavLabel("Início") },
             colors = itemColors
         )
         NavigationBarItem(
@@ -338,7 +360,7 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.CALENDARIO
                 )
             },
-            label = { Text("Calendário") },
+            label = { NavLabel("Calendário") },
             colors = itemColors
         )
         NavigationBarItem(
@@ -351,7 +373,7 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.IMC
                 )
             },
-            label = { Text("IMC") },
+            label = { NavLabel("IMC") },
             colors = itemColors
         )
         NavigationBarItem(
@@ -364,7 +386,20 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.RELATORIOS
                 )
             },
-            label = { Text("Relatórios") },
+            label = { NavLabel("Relatórios") },
+            colors = itemColors
+        )
+        NavigationBarItem(
+            selected = selectedTab == HomeTab.NUTRICAO,
+            onClick = { onSelect(HomeTab.NUTRICAO) },
+            icon = {
+                NavIconBadge(
+                    icon = if (selectedTab == HomeTab.NUTRICAO) Icons.Filled.Fastfood else Icons.Outlined.Fastfood,
+                    gradient = AppColors.navGradientNutrition,
+                    selected = selectedTab == HomeTab.NUTRICAO
+                )
+            },
+            label = { NavLabel("Nutrição") },
             colors = itemColors
         )
         NavigationBarItem(
@@ -377,7 +412,7 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.PERFIL
                 )
             },
-            label = { Text("Perfil") },
+            label = { NavLabel("Perfil") },
             colors = itemColors
         )
         NavigationBarItem(
@@ -390,10 +425,21 @@ private fun BottomNav(selectedTab: HomeTab, onSelect: (HomeTab) -> Unit) {
                     selected = selectedTab == HomeTab.CONFIG
                 )
             },
-            label = { Text("Ajustes") },
+            label = { NavLabel("Ajustes") },
             colors = itemColors
         )
     }
+}
+
+@Composable
+private fun NavLabel(text: String) {
+    Text(
+        text,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.labelSmall,
+        textAlign = TextAlign.Center
+    )
 }
 
 @Composable
@@ -426,7 +472,8 @@ private fun DashboardTab(
     dailyWorkouts: List<DailyWorkoutEntity>,
     customExercises: List<CustomExerciseEntity>,
     onSaveDailyWorkout: (DailyWorkoutEntity) -> Unit,
-    onNavigateToImc: () -> Unit
+    onNavigateToImc: () -> Unit,
+    onNavigateToProfile: () -> Unit
 ) {
     val today = LocalDate.now()
     val currentMonth = YearMonth.now()
@@ -444,8 +491,6 @@ private fun DashboardTab(
     val bestWeek = calculateBestWeek(confirmed)
 
     var showActiveDaysDialog by remember { mutableStateOf(false) }
-    var showCardioDialog by remember { mutableStateOf(false) }
-    var showStrengthDialog by remember { mutableStateOf(false) }
     var selectedWeekOffset by remember { mutableIntStateOf(0) }
     var showConfetti by remember { mutableStateOf(false) }
 
@@ -472,7 +517,6 @@ private fun DashboardTab(
             highlighted = configured.contains("Força", ignoreCase = true) || configured.contains("Muscul", ignoreCase = true)
         )
     }
-    val strengthProgress = weekProgress(strengthRows)
     val todayCheckinDone = confirmed.any { it.dayKey == today.toString() }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -484,6 +528,10 @@ private fun DashboardTab(
             item { MotivationHeader() }
 
             item { TodayCheckinStatusCard(done = todayCheckinDone) }
+
+            if (fitnessGoal == null) {
+                item { GoalSetupPromptCard(onNavigateToProfile = onNavigateToProfile) }
+            }
 
             item {
                 GoalProgressCard(
@@ -502,9 +550,10 @@ private fun DashboardTab(
                     userProfile = userProfile,
                     daily = todayDaily,
                     dailyWorkouts = dailyWorkouts,
+                    fitnessGoal = fitnessGoal,
                     onAdjustWater = { deltaMl ->
                         val base = todayDaily.orNew(today)
-                        val recommendedMl = latestMetric?.let {
+                        val recommendedMl = fitnessGoal?.dailyWaterGoalMl ?: latestMetric?.let {
                             (recommendedWaterLiters(it.weightKg, userProfile?.nivelAtividade ?: "Moderado") * 1000.0).toInt()
                         } ?: Int.MAX_VALUE
                         val newMl = (base.waterMlConsumed + deltaMl).coerceAtLeast(0)
@@ -514,7 +563,7 @@ private fun DashboardTab(
                     },
                     onMarkGoalDone = {
                         val base = todayDaily.orNew(today)
-                        val recommendedMl = latestMetric?.let {
+                        val recommendedMl = fitnessGoal?.dailyWaterGoalMl ?: latestMetric?.let {
                             (recommendedWaterLiters(it.weightKg, userProfile?.nivelAtividade ?: "Moderado") * 1000.0).toInt()
                         } ?: (base.waterMlConsumed.coerceAtLeast(1))
                         onSaveDailyWorkout(base.copy(waterMlConsumed = recommendedMl, waterGoalDone = true, updatedAt = System.currentTimeMillis()))
@@ -524,21 +573,20 @@ private fun DashboardTab(
                 )
             }
 
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
                 CardioWeekCard(
-                    modifier = Modifier.weight(1f),
-                    rows = cardioRows,
-                    onClick = { showCardioDialog = true }
-                )
-                StrengthWeekCard(
-                    modifier = Modifier.weight(1f),
-                    progress = strengthProgress,
-                    targetSessions = strengthRows.count { it.highlighted },
-                    onClick = { showStrengthDialog = true }
+                    modifier = Modifier.fillMaxWidth(),
+                    rows = cardioRows
                 )
             }
-        }
+
+            item {
+                StrengthWeekCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    rows = strengthRows,
+                    targetSessions = strengthRows.count { it.highlighted }
+                )
+            }
 
             item {
                 val weekValues = weekCheckinValues(confirmed, selectedWeekOffset)
@@ -635,34 +683,6 @@ private fun DashboardTab(
             weeklyWorkoutPlan = plan,
             customExercises = customExercises,
             onDismiss = { showActiveDaysDialog = false }
-        )
-    }
-
-    if (showCardioDialog) {
-        WorkoutToggleDialog(
-            title = "Cardio da semana",
-            icon = Icons.Outlined.DirectionsRun,
-            rows = cardioRows,
-            dailyWorkouts = dailyWorkouts,
-            onSaveDailyWorkout = { date, done ->
-                val base = dailyWorkouts.dailyFor(date).orNew(date)
-                onSaveDailyWorkout(base.copy(cardioDone = done, updatedAt = System.currentTimeMillis()))
-            },
-            onDismiss = { showCardioDialog = false }
-        )
-    }
-
-    if (showStrengthDialog) {
-        WorkoutToggleDialog(
-            title = "Força da semana",
-            icon = Icons.Outlined.FitnessCenter,
-            rows = strengthRows,
-            dailyWorkouts = dailyWorkouts,
-            onSaveDailyWorkout = { date, done ->
-                val base = dailyWorkouts.dailyFor(date).orNew(date)
-                onSaveDailyWorkout(base.copy(strengthDone = done, updatedAt = System.currentTimeMillis()))
-            },
-            onDismiss = { showStrengthDialog = false }
         )
     }
 }
@@ -765,6 +785,54 @@ private fun TodayCheckinStatusCard(done: Boolean) {
 }
 
 @Composable
+private fun GoalSetupPromptCard(onNavigateToProfile: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(AppColors.VioletDeep, AppColors.Violet)))
+                .padding(18.dp)
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.18f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Flag, contentDescription = null, tint = Color.White)
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Configure suas metas", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Defina metas de check-in e água para acompanhar seu progresso com mais precisão.",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onNavigateToProfile,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White)
+                ) {
+                    Text("Definir agora", color = AppColors.VioletDeep, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(Icons.Outlined.ArrowForward, contentDescription = null, tint = AppColors.VioletDeep, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun GoalProgressCard(
     activeDaysMonth: Int,
     monthlyGoal: Int,
@@ -834,6 +902,7 @@ private fun StatChip(icon: ImageVector, value: String, label: String, modifier: 
 private fun WaterIntakeCard(
     latestMetric: BodyMetricEntity?,
     userProfile: UserProfileEntity?,
+    fitnessGoal: FitnessGoalEntity?,
     daily: DailyWorkoutEntity?,
     dailyWorkouts: List<DailyWorkoutEntity>,
     onAdjustWater: (Int) -> Unit,
@@ -847,7 +916,8 @@ private fun WaterIntakeCard(
     LightCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = latestMetric != null) { showWeeksDialog = true }
+            .clickable(enabled = latestMetric != null) { showWeeksDialog = true },
+        containerColor = if (done) AppColors.WaterGoalDoneBg else AppColors.Glass
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.size(42.dp).background(AppColors.waterGradient, CircleShape), contentAlignment = Alignment.Center) {
@@ -873,8 +943,9 @@ private fun WaterIntakeCard(
                 Text("Preencher peso e IMC agora")
             }
         } else {
-            val liters = recommendedWaterLiters(latestMetric.weightKg, userProfile?.nivelAtividade ?: "Moderado")
-            val recommendedMl = (liters * 1000.0).toInt()
+            val autoRecommendedMl = (recommendedWaterLiters(latestMetric.weightKg, userProfile?.nivelAtividade ?: "Moderado") * 1000.0).toInt()
+            val recommendedMl = fitnessGoal?.dailyWaterGoalMl ?: autoRecommendedMl
+            val liters = recommendedMl / 1000.0
             val fillProgress = (consumedMl.toFloat() / recommendedMl.toFloat()).coerceIn(0f, 1f)
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -1017,85 +1088,141 @@ private fun WaterWeeksDialog(dailyWorkouts: List<DailyWorkoutEntity>, onDismiss:
 }
 
 @Composable
-private fun HexagonBadge(icon: ImageVector, gradient: Brush, modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val cx = size.width / 2f
-            val cy = size.height / 2f
-            val r = minOf(size.width, size.height) / 2f
-            val path = Path()
-            for (i in 0..5) {
-                val angle = Math.toRadians((60.0 * i - 90.0))
-                val x = cx + r * kotlin.math.cos(angle).toFloat()
-                val y = cy + r * kotlin.math.sin(angle).toFloat()
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            path.close()
-            drawPath(path, brush = gradient)
+private fun HeroIconBanner(icon: ImageVector, gradient: Brush, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(84.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(gradient),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.22f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
         }
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
     }
 }
 
 @Composable
-private fun CardioWeekCard(modifier: Modifier = Modifier, rows: List<WorkoutDayRow>, onClick: () -> Unit) {
+private fun GoalProgressRow(current: Int, target: Int, color: Color) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text("Progresso da meta", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text("$current/${target.coerceAtLeast(1)} dias", color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+    }
+    Spacer(modifier = Modifier.height(8.dp))
+    LinearProgressIndicator(
+        progress = (current.toFloat() / target.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp)),
+        color = color,
+        trackColor = AppColors.Border
+    )
+}
+
+@Composable
+private fun WeeklyBarChart(rows: List<WorkoutDayRow>, barGradient: Brush) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+        rows.forEach { row ->
+            val pct = if (row.done) 1f else 0f
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(
+                    modifier = Modifier
+                        .width(14.dp)
+                        .height((46.dp * pct).coerceAtLeast(4.dp))
+                        .background(if (row.done) barGradient else Brush.verticalGradient(listOf(AppColors.Border, AppColors.Border)), RoundedCornerShape(6.dp))
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(dayAbbrev(row.date).take(3), color = AppColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "${(pct * 100).toInt()}%",
+                    color = if (row.done) AppColors.StatusGood else AppColors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+private fun longestRun(rows: List<WorkoutDayRow>): Int {
+    var best = 0
+    var current = 0
+    rows.forEach { row ->
+        if (row.done) {
+            current++
+            best = maxOf(best, current)
+        } else {
+            current = 0
+        }
+    }
+    return best
+}
+
+@Composable
+private fun CardioWeekCard(modifier: Modifier = Modifier, rows: List<WorkoutDayRow>) {
+    val doneDays = rows.count { it.done }
     Card(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = AppColors.Glass),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HexagonBadge(icon = Icons.Outlined.DirectionsRun, gradient = AppColors.accentGradient, modifier = Modifier.size(52.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Cardio", style = MaterialTheme.typography.titleMedium, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
-            Text("Desempenho da semana", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        Column(modifier = Modifier.padding(18.dp)) {
+            HeroIconBanner(icon = Icons.Outlined.DirectionsRun, gradient = AppColors.accentGradient)
             Spacer(modifier = Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.Bottom) {
-                rows.forEach { row ->
-                    val pct = if (row.done) 1f else 0f
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(
-                            modifier = Modifier
-                                .width(12.dp)
-                                .height((36.dp * pct).coerceAtLeast(4.dp))
-                                .background(
-                                    if (row.done) AppColors.StatusGood else AppColors.Border,
-                                    RoundedCornerShape(4.dp)
-                                )
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(dayAbbrev(row.date).take(3), color = AppColors.TextMuted, style = MaterialTheme.typography.bodySmall)
-                        Text("${(pct * 100).toInt()}%", color = if (row.done) AppColors.StatusGood else AppColors.TextMuted, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                    }
-                }
+            Text("Cardio", style = MaterialTheme.typography.titleLarge, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
+            Text("Desempenho da semana", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(16.dp))
+            GoalProgressRow(current = doneDays, target = 7, color = AppColors.Teal)
+            Spacer(modifier = Modifier.height(20.dp))
+            WeeklyBarChart(rows = rows, barGradient = Brush.verticalGradient(listOf(AppColors.Teal, AppColors.Blue)))
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(AppColors.Border))
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatChip(icon = Icons.Outlined.CheckCircle, value = "$doneDays", label = "Sessões esta semana", modifier = Modifier.weight(1f))
+                StatChip(icon = Icons.Outlined.LocalFireDepartment, value = "${longestRun(rows)}", label = "Melhor sequência", modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun StrengthWeekCard(modifier: Modifier = Modifier, progress: Float, targetSessions: Int, onClick: () -> Unit) {
+private fun StrengthWeekCard(modifier: Modifier = Modifier, rows: List<WorkoutDayRow>, targetSessions: Int) {
+    val doneDays = rows.count { it.done }
+    val target = if (targetSessions > 0) targetSessions else 7
     Card(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier,
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = AppColors.Glass),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            HexagonBadge(icon = Icons.Outlined.FitnessCenter, gradient = Brush.linearGradient(listOf(AppColors.VioletDeep, AppColors.Violet)), modifier = Modifier.size(52.dp))
-            Spacer(modifier = Modifier.height(8.dp))
-            Text("Força", style = MaterialTheme.typography.titleMedium, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
+        Column(modifier = Modifier.padding(18.dp)) {
+            HeroIconBanner(icon = Icons.Outlined.FitnessCenter, gradient = Brush.linearGradient(listOf(AppColors.VioletDeep, AppColors.Violet)))
+            Spacer(modifier = Modifier.height(14.dp))
+            Text("Força", style = MaterialTheme.typography.titleLarge, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
             Text("Ganho de força", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            Spacer(modifier = Modifier.height(10.dp))
-            MiniDonut(progress, "${(progress * 100).toInt()}%")
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                if (targetSessions > 0) "Meta: $targetSessions sessões/semana" else "Configure no Perfil",
-                color = AppColors.TextSecondary,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.height(16.dp))
+            GoalProgressRow(current = doneDays, target = target, color = AppColors.VioletDeep)
+            Spacer(modifier = Modifier.height(20.dp))
+            WeeklyBarChart(rows = rows, barGradient = Brush.verticalGradient(listOf(AppColors.VioletDeep, AppColors.Violet)))
+            Spacer(modifier = Modifier.height(16.dp))
+            Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(AppColors.Border))
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatChip(icon = Icons.Outlined.CheckCircle, value = "$doneDays", label = "Sessões esta semana", modifier = Modifier.weight(1f))
+                StatChip(
+                    icon = Icons.Outlined.Flag,
+                    value = if (targetSessions > 0) "$targetSessions" else "—",
+                    label = if (targetSessions > 0) "Meta semanal" else "Configure no Perfil",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }
@@ -1124,57 +1251,36 @@ private fun ActiveDaysDialog(
                             item(key = dayKey) {
                                 val date = runCatching { LocalDate.parse(dayKey) }.getOrNull()
                                 val daily = date?.let { dailyWorkouts.dailyFor(it) }
+                                val dayLabel = date?.let { WeeklyWorkoutPlanEntity.DIAS_LABEL.getOrNull(it.dayOfWeek.value - 1) }
+                                val personalizedExercises = dayLabel?.let { label -> customExercises.filter { it.diaSemana == label } }.orEmpty()
                                 val training = date?.let { combinedTrainingLabel(it, weeklyWorkoutPlan, daily, customExercises) } ?: "Treino registrado"
                                 Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)) {
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(date?.let { fullDateLabel(it) } ?: dayKey, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
-                                        Text(training, color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        if (personalizedExercises.isNotEmpty()) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Outlined.FitnessCenter, contentDescription = null, tint = AppColors.VioletDeep, modifier = Modifier.size(14.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("Treino personalizado", color = AppColors.VioletDeep, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            personalizedExercises.forEach { exercicio ->
+                                                Text(
+                                                    "• ${exercicio.nome} (${exercicio.series}x${exercicio.repeticoes})",
+                                                    color = AppColors.TextSecondary,
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                            }
+                                        } else {
+                                            Text(training, color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                        }
                                         Spacer(modifier = Modifier.height(6.dp))
                                         dayCheckins.forEach { checkin ->
                                             Text("• ${checkin.academiaNome}", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
                                 }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WorkoutToggleDialog(
-    title: String,
-    icon: ImageVector,
-    rows: List<WorkoutDayRow>,
-    dailyWorkouts: List<DailyWorkoutEntity>,
-    onSaveDailyWorkout: (LocalDate, Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(onDismissRequest = onDismiss) {
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = AppColors.Glass)) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                DialogTitle(title, icon, onDismiss)
-                Text("Semana atual. Marque se o treino foi realizado ou desmarque se não foi.", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    rows.forEach { row ->
-                        val isDone = when (title.contains("Cardio")) {
-                            true -> dailyWorkouts.dailyFor(row.date)?.cardioDone == true
-                            false -> dailyWorkouts.dailyFor(row.date)?.strengthDone == true
-                        }
-                        Card(
-                            shape = RoundedCornerShape(18.dp),
-                            colors = CardDefaults.cardColors(containerColor = if (row.highlighted) AppColors.VioletSoft else AppColors.GlassSoft)
-                        ) {
-                            Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(row.label, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
-                                    Text(row.configuredType, color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                                }
-                                Switch(checked = isDone, onCheckedChange = { onSaveDailyWorkout(row.date, it) })
                             }
                         }
                     }
@@ -2040,6 +2146,310 @@ private fun ReportsTab() {
 
 // endregion
 
+// region Nutrition
+
+private data class ScanDraft(val photoUri: String, val carbsPer100g: Double, val productName: String?)
+
+@Composable
+private fun NutritionTab(
+    nutritionScans: List<NutritionScanEntity>,
+    onSaveNutritionScan: (String, Double, String?) -> Unit,
+    onDeleteNutritionScan: (NutritionScanEntity) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
+    var isProcessing by remember { mutableStateOf(false) }
+    var scanDraft by remember { mutableStateOf<ScanDraft?>(null) }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val uri = pendingPhotoUri
+        if (success && uri != null) {
+            isProcessing = true
+            scope.launch {
+                val recognizedText = recognizeLabelText(context, uri)
+                val carbs = extractCarbsGrams(recognizedText) ?: 0.0
+                val productGuess = recognizedText.lineSequence()
+                    .map { it.trim() }
+                    .firstOrNull { it.length in 3..40 && it.any { ch -> ch.isLetter() } }
+                scanDraft = ScanDraft(photoUri = uri.toString(), carbsPer100g = carbs, productName = productGuess)
+                isProcessing = false
+            }
+        } else {
+            pendingPhotoUri = null
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val uri = CameraFileUtils.createCameraOutputUri(context, "nutri_scan")
+            pendingPhotoUri = uri
+            cameraLauncher.launch(uri)
+        }
+    }
+
+    fun launchCamera() {
+        val hasPermission = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (hasPermission) {
+            val uri = CameraFileUtils.createCameraOutputUri(context, "nutri_scan")
+            pendingPhotoUri = uri
+            cameraLauncher.launch(uri)
+        } else {
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val grouped = remember(nutritionScans) {
+        nutritionScans.groupBy { it.dateKey }.toSortedMap(compareByDescending { it })
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 12.dp)
+    ) {
+        item {
+            LightCard(modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier.size(44.dp).background(AppColors.navGradientNutrition, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.Fastfood, contentDescription = null, tint = Color.White)
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text("Nutrição", style = MaterialTheme.typography.titleLarge, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
+                        Text("Fotografe o rótulo e veja se é saudável em carboidratos.", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = { launchCamera() },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.VioletDeep),
+                enabled = !isProcessing
+            ) {
+                Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = Color.White)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(if (isProcessing) "Lendo rótulo..." else "Escanear rótulo da embalagem", color = Color.White)
+            }
+        }
+
+        if (isProcessing) {
+            item {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)), color = AppColors.VioletDeep, trackColor = AppColors.Border)
+            }
+        }
+
+        item {
+            Text("Histórico", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+        }
+
+        if (nutritionScans.isEmpty()) {
+            item {
+                LightCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "Nenhum item escaneado ainda. Toque em \"Escanear rótulo\" para começar seu histórico de hoje.",
+                        color = AppColors.TextMuted,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        } else {
+            grouped.forEach { (dateKey, scans) ->
+                item(key = "nutri_header_$dateKey") {
+                    Text(nutritionDateLabel(dateKey), color = AppColors.VioletDeep, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
+                items(scans, key = { it.id }) { scan ->
+                    NutritionScanRow(scan = scan, onDelete = { onDeleteNutritionScan(scan) })
+                }
+            }
+        }
+    }
+
+    scanDraft?.let { draft ->
+        NutritionScanConfirmDialog(
+            draft = draft,
+            onDismiss = { scanDraft = null },
+            onConfirm = { carbs, productName ->
+                onSaveNutritionScan(draft.photoUri, carbs, productName)
+                scanDraft = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun NutritionScanRow(scan: NutritionScanEntity, onDelete: () -> Unit) {
+    val color = classificationColor(scan.classification)
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)) {
+        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            UriImage(uriString = scan.photoUri, modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)))
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    scan.productName?.takeIf { it.isNotBlank() } ?: "Item escaneado",
+                    color = AppColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+                Text("${formatCarbs(scan.carbsPer100g)} g de carboidratos / 100g", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                Spacer(modifier = Modifier.height(4.dp))
+                Card(shape = RoundedCornerShape(999.dp), colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.15f))) {
+                    Text(
+                        scan.classification,
+                        color = color,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            IconButton(onClick = onDelete) {
+                Icon(Icons.Outlined.Delete, contentDescription = "Remover item", tint = AppColors.StatusDanger)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NutritionScanConfirmDialog(
+    draft: ScanDraft,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, String?) -> Unit
+) {
+    var carbsText by remember { mutableStateOf(if (draft.carbsPer100g > 0) formatCarbs(draft.carbsPer100g) else "") }
+    var productName by remember { mutableStateOf(draft.productName ?: "") }
+    val carbsValue = carbsText.replace(",", ".").toDoubleOrNull()
+    val classification = carbsValue?.let { NutritionScanEntity.classify(it) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = AppColors.Glass)) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                DialogTitle("Confirmar leitura", Icons.Outlined.Fastfood, onDismiss)
+                Text(
+                    "Confira o valor de carboidratos lido no rótulo (por 100g). Corrija se necessário antes de salvar.",
+                    color = AppColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                UriImage(
+                    uriString = draft.photoUri,
+                    modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(18.dp))
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = productName,
+                    onValueChange = { productName = it },
+                    label = { Text("Nome do produto (opcional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = carbsText,
+                    onValueChange = { carbsText = it },
+                    label = { Text("Carboidratos por 100g") },
+                    placeholder = { Text("Ex: 45") },
+                    leadingIcon = { Icon(Icons.Outlined.Restaurant, contentDescription = null) },
+                    suffix = { Text("g") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (classification != null) {
+                    val color = classificationColor(classification)
+                    Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.15f))) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = color, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(classification, color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                } else {
+                    Text("Informe o valor de carboidratos para ver a classificação.", color = AppColors.TextMuted, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                        Text("Cancelar")
+                    }
+                    Button(
+                        onClick = { carbsValue?.let { onConfirm(it, productName) } },
+                        enabled = carbsValue != null && carbsValue >= 0,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AppColors.VioletDeep)
+                    ) { Text("Salvar", color = Color.White) }
+                }
+            }
+        }
+    }
+}
+
+private fun classificationColor(classification: String): Color = when (classification) {
+    NutritionScanEntity.CLASSIFICACAO_BAIXO -> AppColors.StatusGood
+    NutritionScanEntity.CLASSIFICACAO_MODERADO -> AppColors.StatusWarning
+    else -> AppColors.StatusDanger
+}
+
+private fun formatCarbs(value: Double): String {
+    val rounded = kotlin.math.round(value * 10) / 10.0
+    return if (rounded == rounded.toLong().toDouble()) "${rounded.toLong()}" else rounded.toString()
+}
+
+private fun nutritionDateLabel(dateKey: String): String {
+    val date = runCatching { LocalDate.parse(dateKey) }.getOrNull() ?: return dateKey
+    val today = LocalDate.now()
+    return when (date) {
+        today -> "Hoje"
+        today.minusDays(1) -> "Ontem"
+        else -> fullDateLabel(date)
+    }
+}
+
+/** Executa o OCR (Google ML Kit, on-device) sobre a foto e retorna o texto reconhecido. */
+private suspend fun recognizeLabelText(context: android.content.Context, uri: Uri): String = withContext(Dispatchers.IO) {
+    try {
+        val image = InputImage.fromFilePath(context, uri)
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val result = recognizer.process(image).await()
+        result.text
+    } catch (e: Exception) {
+        ""
+    }
+}
+
+/** Procura por uma linha mencionando "carboidrato" e extrai o primeiro número (em gramas) associado a ela. */
+private fun extractCarbsGrams(rawText: String): Double? {
+    val numberRegex = Regex("(\\d+(?:[.,]\\d+)?)")
+    val lines = rawText.lines()
+    for ((index, line) in lines.withIndex()) {
+        if (line.contains("carboidrat", ignoreCase = true)) {
+            numberRegex.find(line)?.let { match ->
+                return match.groupValues[1].replace(",", ".").toDoubleOrNull()
+            }
+            if (index + 1 < lines.size) {
+                numberRegex.find(lines[index + 1])?.let { match ->
+                    return match.groupValues[1].replace(",", ".").toDoubleOrNull()
+                }
+            }
+        }
+    }
+    return null
+}
+
+// endregion
+
 // region Profile
 
 @Composable
@@ -2051,7 +2461,7 @@ private fun ProfileTab(
     latestMetric: BodyMetricEntity?,
     customExercises: List<CustomExerciseEntity>,
     onSaveProfile: (Int?, String, String, String, Double?, String?) -> Unit,
-    onSaveGoal: (Int, Int) -> Unit,
+    onSaveGoal: (Int, Int, Int?) -> Unit,
     onSaveWeeklyPlan: (WeeklyWorkoutPlanEntity) -> Unit,
     onAddCustomExercise: (String, String, Int, String) -> Unit,
     onRemoveCustomExercise: (CustomExerciseEntity) -> Unit
@@ -2077,6 +2487,8 @@ private fun ProfileTab(
     val weeklyGoal = fitnessGoal?.weeklyCheckinGoal ?: 5
     var monthly by remember(monthlyGoal) { mutableStateOf(monthlyGoal.toString()) }
     var weekly by remember(weeklyGoal) { mutableStateOf(weeklyGoal.toString()) }
+    var dailyWaterGoal by remember(fitnessGoal) { mutableStateOf(fitnessGoal?.dailyWaterGoalMl?.toString() ?: "") }
+    var isEditingGoal by remember { mutableStateOf(fitnessGoal == null) }
 
     val planBase = weeklyWorkoutPlan ?: WeeklyWorkoutPlanEntity()
     var planDays by remember(weeklyWorkoutPlan) { mutableStateOf(planBase.asOrderedList()) }
@@ -2171,17 +2583,56 @@ private fun ProfileTab(
             }
         }
 
-        ProfileSection(Icons.Outlined.Flag, "Metas de check-in", "Defina a meta mensal e semanal para o cálculo dos dias ativos.") {
-            OutlinedTextField(value = monthly, onValueChange = { monthly = it }, label = { Text("Meta mensal de check-ins") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            Spacer(modifier = Modifier.height(10.dp))
-            OutlinedTextField(value = weekly, onValueChange = { weekly = it }, label = { Text("Meta semanal de check-ins") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = { onSaveGoal((monthly.toIntOrNull() ?: monthlyGoal).coerceAtLeast(1), (weekly.toIntOrNull() ?: weeklyGoal).coerceAtLeast(1)) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = AppColors.Blue)
-            ) { Text("Salvar metas", color = Color.White) }
+        ProfileSection(Icons.Outlined.Flag, "Metas de check-in e água", "Defina a meta mensal, semanal e a meta diária de água.") {
+            if (!isEditingGoal) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IndicatorLine("Meta mensal de check-ins", monthly.ifBlank { "$monthlyGoal" })
+                    IndicatorLine("Meta semanal de check-ins", weekly.ifBlank { "$weeklyGoal" })
+                    IndicatorLine(
+                        "Meta diária de água",
+                        dailyWaterGoal.toIntOrNull()?.let { "%.1f L".format(it / 1000.0) } ?: "Automática (calculada pelo peso)"
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = { isEditingGoal = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Editar metas")
+                }
+            } else {
+                OutlinedTextField(value = monthly, onValueChange = { monthly = it }, label = { Text("Meta mensal de check-ins") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(value = weekly, onValueChange = { weekly = it }, label = { Text("Meta semanal de check-ins") }, modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = dailyWaterGoal,
+                    onValueChange = { dailyWaterGoal = it },
+                    label = { Text("Meta diária de água (ml)") },
+                    placeholder = { Text("Deixe em branco para calcular automaticamente") },
+                    leadingIcon = { Icon(Icons.Outlined.LocalDrink, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        onSaveGoal(
+                            (monthly.toIntOrNull() ?: monthlyGoal).coerceAtLeast(1),
+                            (weekly.toIntOrNull() ?: weeklyGoal).coerceAtLeast(1),
+                            dailyWaterGoal.toIntOrNull()?.coerceAtLeast(1)
+                        )
+                        isEditingGoal = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.Blue)
+                ) { Text("Salvar metas", color = Color.White) }
+            }
         }
 
         ProfileSection(Icons.Outlined.EventAvailable, "Treino da semana", "Configure o tipo de treino planejado para cada dia.") {
@@ -2338,15 +2789,12 @@ private fun CustomWorkoutSection(
     onRemoveCustomExercise: (CustomExerciseEntity) -> Unit
 ) {
     var dia by remember { mutableStateOf(CustomExerciseEntity.DIAS_OPCOES.first()) }
-    var nomeExercicio by remember { mutableStateOf("") }
-    var series by remember { mutableStateOf("3") }
-    var repeticoes by remember { mutableStateOf("10-12") }
-    var showExercisePicker by remember { mutableStateOf(false) }
+    var showDayEditor by remember { mutableStateOf(false) }
 
     ProfileSection(
         Icons.Outlined.FitnessCenter,
         "Treino personalizado",
-        "Busque entre todos os exercícios disponíveis ou crie um novo, e monte o treino do dia."
+        "Escolha o dia, selecione os exercícios de uma vez e edite quando quiser adicionar ou remover."
     ) {
         Text("Dia", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
         Spacer(modifier = Modifier.height(6.dp))
@@ -2357,144 +2805,121 @@ private fun CustomWorkoutSection(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
-        OutlinedButton(
-            onClick = { showExercisePicker = true },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(Icons.Outlined.Search, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(if (nomeExercicio.isBlank()) "Buscar exercício" else nomeExercicio)
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-        OutlinedTextField(
-            value = nomeExercicio,
-            onValueChange = { nomeExercicio = it },
-            label = { Text("Nome do exercício") },
-            placeholder = { Text("Selecione acima ou digite um novo") },
-            leadingIcon = { Icon(Icons.Outlined.FitnessCenter, contentDescription = null) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                value = series,
-                onValueChange = { series = it },
-                label = { Text("Séries") },
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            OutlinedTextField(
-                value = repeticoes,
-                onValueChange = { repeticoes = it },
-                label = { Text("Repetições") },
-                placeholder = { Text("Ex: 10-12") },
-                modifier = Modifier.weight(1f),
-                singleLine = true
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
         Button(
-            onClick = {
-                val seriesInt = series.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                if (nomeExercicio.isNotBlank()) {
-                    onAddCustomExercise(dia, nomeExercicio.trim(), seriesInt, repeticoes.ifBlank { "-" })
-                    nomeExercicio = ""
-                    series = "3"
-                    repeticoes = "10-12"
-                }
-            },
+            onClick = { showDayEditor = true },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+            colors = ButtonDefaults.buttonColors(containerColor = AppColors.VioletDeep)
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, tint = Color.White)
+            Icon(Icons.Outlined.Edit, contentDescription = null, tint = Color.White)
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Adicionar ao treino do dia", color = Color.White)
+            Text("Ver / editar treino de $dia", color = Color.White)
         }
 
-        if (customExercises.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(16.dp))
-            val grouped = customExercises.groupBy { it.diaSemana }
-            CustomExerciseEntity.DIAS_OPCOES.forEach { diaLabel ->
-                val exercicios = grouped[diaLabel].orEmpty()
-                if (exercicios.isNotEmpty()) {
-                    Text(diaLabel, color = AppColors.VioletDeep, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        exercicios.forEach { exercicio ->
-                            Card(
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(exercicio.nome, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            "${exercicio.series} séries × ${exercicio.repeticoes} repetições",
-                                            color = AppColors.TextSecondary,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                    }
-                                    IconButton(onClick = {
-                                        dia = exercicio.diaSemana
-                                        nomeExercicio = exercicio.nome
-                                        series = exercicio.series.toString()
-                                        repeticoes = exercicio.repeticoes
-                                        onRemoveCustomExercise(exercicio)
-                                    }) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar exercício", tint = AppColors.VioletDeep)
-                                    }
-                                    IconButton(onClick = { onRemoveCustomExercise(exercicio) }) {
-                                        Icon(Icons.Outlined.Delete, contentDescription = "Remover exercício", tint = AppColors.StatusDanger)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
+        val grouped = customExercises.groupBy { it.diaSemana }
+        val diasComTreino = CustomExerciseEntity.DIAS_OPCOES.filter { grouped[it].orEmpty().isNotEmpty() }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        if (diasComTreino.isNotEmpty()) {
+            Text("Treinos configurados", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                diasComTreino.forEach { diaLabel ->
+                    val exercicios = grouped[diaLabel].orEmpty()
+                    DaySummaryRow(
+                        dayLabel = diaLabel,
+                        exerciseNames = exercicios.joinToString(", ") { it.nome },
+                        count = exercicios.size,
+                        onEdit = { dia = diaLabel; showDayEditor = true }
+                    )
                 }
             }
         } else {
-            Spacer(modifier = Modifier.height(12.dp))
             Text(
-                "Nenhum exercício cadastrado ainda. Monte seu treino acima.",
+                "Nenhum treino personalizado cadastrado ainda. Selecione um dia acima para começar.",
                 color = AppColors.TextMuted,
                 style = MaterialTheme.typography.bodySmall
             )
         }
     }
 
-    if (showExercisePicker) {
-        ExercisePickerDialog(
-            onDismiss = { showExercisePicker = false },
-            onSelect = { exercicio ->
-                nomeExercicio = exercicio.nome
-                showExercisePicker = false
-            }
+    if (showDayEditor) {
+        DayWorkoutEditDialog(
+            dia = dia,
+            existingExercises = customExercises.filter { it.diaSemana == dia },
+            onDismiss = { showDayEditor = false },
+            onAddCustomExercise = onAddCustomExercise,
+            onRemoveCustomExercise = onRemoveCustomExercise
         )
     }
 }
 
 @Composable
-private fun ExercisePickerDialog(
+private fun DaySummaryRow(dayLabel: String, exerciseNames: String, count: Int, onEdit: () -> Unit) {
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(dayLabel, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Card(shape = RoundedCornerShape(999.dp), colors = CardDefaults.cardColors(containerColor = AppColors.VioletSoft)) {
+                        Text(
+                            "$count",
+                            color = AppColors.VioletDeep,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    exerciseNames,
+                    color = AppColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Outlined.Edit, contentDescription = "Editar treino de $dayLabel", tint = AppColors.VioletDeep)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayWorkoutEditDialog(
+    dia: String,
+    existingExercises: List<CustomExerciseEntity>,
     onDismiss: () -> Unit,
-    onSelect: (CommonExercise) -> Unit
+    onAddCustomExercise: (String, String, Int, String) -> Unit,
+    onRemoveCustomExercise: (CustomExerciseEntity) -> Unit
 ) {
+    val catalogNames = remember { commonExercisesCatalog.map { it.nome }.toSet() }
+    val existingCatalogNames = remember(existingExercises) {
+        existingExercises.filter { it.nome in catalogNames }.map { it.nome }.toSet()
+    }
+    val avulsoExercises = remember(existingExercises) {
+        existingExercises.filterNot { it.nome in catalogNames }
+    }
+
     var query by remember { mutableStateOf("") }
+    val selected = remember(existingExercises) { mutableStateOf(existingCatalogNames) }
     val filtered = remember(query) {
         if (query.isBlank()) commonExercisesCatalog
         else commonExercisesCatalog.filter { it.nome.contains(query, ignoreCase = true) }
     }
     val grouped = remember(filtered) { filtered.groupBy { it.categoria } }
+
+    var showAddAvulso by remember { mutableStateOf(false) }
+    var avulsoNome by remember { mutableStateOf("") }
+    var avulsoSeries by remember { mutableStateOf("3") }
+    var avulsoReps by remember { mutableStateOf("10-12") }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -2503,7 +2928,8 @@ private fun ExercisePickerDialog(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                DialogTitle("Buscar exercício", Icons.Outlined.Search, onDismiss)
+                DialogTitle("Treino de $dia", Icons.Outlined.FitnessCenter, onDismiss)
+                Text("Marque os exercícios desse dia. Você pode voltar aqui a qualquer momento para adicionar ou remover.", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = query,
@@ -2519,7 +2945,7 @@ private fun ExercisePickerDialog(
                 if (filtered.isEmpty()) {
                     Text("Nenhum exercício encontrado.", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
                 } else {
-                    LazyColumn(modifier = Modifier.height(420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LazyColumn(modifier = Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         grouped.forEach { (categoria, exercicios) ->
                             item(key = "header_$categoria") {
                                 Text(
@@ -2531,12 +2957,15 @@ private fun ExercisePickerDialog(
                                 )
                             }
                             items(exercicios, key = { it.nome }) { exercicio ->
+                                val isSelected = exercicio.nome in selected.value
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { onSelect(exercicio) },
+                                        .clickable {
+                                            selected.value = if (isSelected) selected.value - exercicio.nome else selected.value + exercicio.nome
+                                        },
                                     shape = RoundedCornerShape(14.dp),
-                                    colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)
+                                    colors = CardDefaults.cardColors(containerColor = if (isSelected) AppColors.VioletSoft else AppColors.GlassSoft)
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2545,12 +2974,112 @@ private fun ExercisePickerDialog(
                                         Icon(exercicio.icon, contentDescription = null, tint = exercicio.tint, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Text(exercicio.nome, color = AppColors.TextPrimary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                                        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = AppColors.TextMuted)
+                                        Icon(
+                                            if (isSelected) Icons.Outlined.CheckCircle else Icons.Outlined.Add,
+                                            contentDescription = null,
+                                            tint = if (isSelected) AppColors.VioletDeep else AppColors.TextMuted
+                                        )
                                     }
                                 }
                             }
                         }
                     }
+                }
+
+                if (avulsoExercises.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text("Exercícios avulsos", color = AppColors.VioletDeep, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        avulsoExercises.forEach { exercicio ->
+                            Card(shape = RoundedCornerShape(14.dp), colors = CardDefaults.cardColors(containerColor = AppColors.GlassSoft)) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(exercicio.nome, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+                                        Text("${exercicio.series} séries × ${exercicio.repeticoes} repetições", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    IconButton(onClick = { onRemoveCustomExercise(exercicio) }) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Remover exercício", tint = AppColors.StatusDanger)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                if (!showAddAvulso) {
+                    TextButton(onClick = { showAddAvulso = true }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.Add, contentDescription = null, tint = AppColors.VioletDeep)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Adicionar exercício avulso (fora da lista)", color = AppColors.VioletDeep)
+                    }
+                } else {
+                    OutlinedTextField(
+                        value = avulsoNome,
+                        onValueChange = { avulsoNome = it },
+                        label = { Text("Nome do exercício") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = avulsoSeries,
+                            onValueChange = { avulsoSeries = it },
+                            label = { Text("Séries") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                        OutlinedTextField(
+                            value = avulsoReps,
+                            onValueChange = { avulsoReps = it },
+                            label = { Text("Repetições") },
+                            placeholder = { Text("Ex: 10-12") },
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showAddAvulso = false; avulsoNome = "" }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                            Text("Cancelar")
+                        }
+                        Button(
+                            onClick = {
+                                val seriesInt = avulsoSeries.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                                if (avulsoNome.isNotBlank()) {
+                                    onAddCustomExercise(dia, avulsoNome.trim(), seriesInt, avulsoReps.ifBlank { "-" })
+                                    avulsoNome = ""
+                                    avulsoSeries = "3"
+                                    avulsoReps = "10-12"
+                                    showAddAvulso = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AppColors.Teal)
+                        ) { Text("Adicionar", color = Color.White) }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                Button(
+                    onClick = {
+                        val toAdd = selected.value - existingCatalogNames
+                        val toRemove = existingCatalogNames - selected.value
+                        toAdd.forEach { nome -> onAddCustomExercise(dia, nome, 3, "10-12") }
+                        toRemove.forEach { nome ->
+                            existingExercises.firstOrNull { it.nome == nome }?.let { onRemoveCustomExercise(it) }
+                        }
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.VioletDeep)
+                ) {
+                    Text("Salvar treino de $dia", color = Color.White)
                 }
             }
         }
@@ -2701,11 +3230,11 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
 // region Components
 
 @Composable
-private fun LightCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+private fun LightCard(modifier: Modifier = Modifier, containerColor: Color = AppColors.Glass, content: @Composable () -> Unit) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.Glass),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) { Column(modifier = Modifier.padding(18.dp)) { content() } }
 }
@@ -2753,18 +3282,6 @@ private fun DonutProgress(modifier: Modifier = Modifier, progress: Float, title:
     }
 }
 
-@Composable
-private fun MiniDonut(progress: Float, label: String) {
-    val color = AppColors.progressColor(progress)
-    Box(contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(94.dp)) {
-            val strokeWidth = 12.dp.toPx()
-            drawArc(color = AppColors.Border, startAngle = -90f, sweepAngle = 360f, useCenter = false, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
-            drawArc(color = color, startAngle = -90f, sweepAngle = progress.coerceIn(0f, 1f) * 360f, useCenter = false, style = Stroke(width = strokeWidth, cap = StrokeCap.Round))
-        }
-        Text(label, color = color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    }
-}
 
 @Composable
 private fun BarChart(values: List<Int>, labels: List<String>) {
@@ -2990,12 +3507,6 @@ private fun combinedTrainingLabel(date: LocalDate, plan: WeeklyWorkoutPlanEntity
         if (!daily?.workoutNotes.isNullOrBlank()) add(daily!!.workoutNotes)
     }
     return if (manual.isNotEmpty()) manual.joinToString(" • ") else plannedTrainingFor(date, plan)
-}
-
-private fun weekProgress(rows: List<WorkoutDayRow>): Float {
-    val relevant = rows.filter { it.highlighted }
-    if (relevant.isEmpty()) return 0f
-    return (relevant.count { it.done }.toFloat() / relevant.size.toFloat()).coerceIn(0f, 1f)
 }
 
 private fun dayAbbrev(date: LocalDate): String = when (date.dayOfWeek.value) {
